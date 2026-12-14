@@ -53,16 +53,16 @@ for g_name in target_galaxies:
 
         
 #       r, vobs, vgas, vdisk = read_galaxy_from_zip(ARCHIVE_PATH, g_name) #старая версия
-        r, vobs, vgas, vdisk, vbul = read_galaxy_from_zip(ARCHIVE_PATH, g_name)
-
-#       vbar = np.sqrt(vgas**2 + 0.5 * vdisk**2) # не нужна
+        r, vobs, errv, vgas, vdisk, vbul = read_galaxy_from_zip(ARCHIVE_PATH, g_name)
         
         SPARC_DATABASE[g_name] = {
             "R": r,
             "Vobs": vobs,
+            "errV": errv,
             "Vgas": vgas,
             "Vdisk": vdisk,        
             "Vbul": vbul,
+
             "R_d": r_disk,  # Передаем динамический параметр из таблицы
             "z_c": z_c,     # Передаем динамический параметр
             "Q": q_flag,
