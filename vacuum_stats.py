@@ -283,3 +283,77 @@ def calculate_astrophysical_benchmarks(
         "log_g_nfw": log_g_nfw_all,
         "btfr_v_scatter_dex": btfr_v_scatter_dex
     }
+
+def scan_alpha_lambda_grid(
+    sparc_database,
+    calibration_galaxy,
+    alpha_grid,
+    lambda_grid,
+    get_exact_sparc_data,
+    model_velocity_knudsen,
+    calibrate_vacuum_parameters
+):
+    """
+    2D-скан чувствительности по сетке (alpha, lambda_0) с рекалибровкой k_shear
+    на опорной галактике в каждом узле сетки.
+    Возвращает матрицы медианного MAPE (все 174 галактики), медианного MAPE карликов (Vmax < 80 км/с),
+    разброса RAR (в dex) и калиброванного k_shear.
+    """
+    n_a = len(alpha_grid)
+    n_l = len(lambda_grid)
+
+    mape_med_grid = np.zeros((n_a, n_l))
+    dwarf_mape_grid = np.zeros((n_a, n_l))
+    rar_dex_grid = np.zeros((n_a, n_l))
+    kshear_grid = np.zeros((n_a, n_l))
+
+    # Предзагружаем данные всех галактик в память для мгновенного прохода по сетке
+    R_c, Vobs_c, Vbar_c, M_c, Rd_c, zc_c, Mbh_c = get_exact_sparc_data(calibration_galaxy)
+    val_cache = []
+    for g_name, g_data in sparc_database.items():
+        if g_name == calibration_galaxy:
+            continue
+        R_g, Vobs_g, Vbar_g, M_bar_g, R_d_g, z_c_g, M_bh_g = get_exact_sparc_data(g_name)
+        is_dwarf = (np.max(Vobs_g) < 80.0) if len(Vobs_g) > 0 else False
+        mask = (R_g > 0) & (Vobs_g > 0) & (Vbar_g > 0)
+        val_cache.append((R_g, Vobs_g, Vbar_g, M_bar_g, R_d_g, z_c_g, M_bh_g, is_dwarf, mask))
+
+    for i, alp in enumerate(alpha_grid):
+        for j, lam in enumerate(lambda_grid):
+            k_cal = calibrate_vacuum_parameters(
+                R_c, Vobs_c, Vbar_c, M_c, Rd_c, zc_c, Mbh_c, float(alp), float(lam)
+            )
+            kshear_grid[i, j] = k_cal
+            params_ij = [k_cal, float(lam)]
+
+            mapes_all = []
+            mapes_dwarfs = []
+            rar_res = []
+
+            for R_g, Vobs_g, Vbar_g, M_bar_g, R_d_g, z_c_g, M_bh_g, is_dwarf, mask in val_cache:
+                V_mod_g = model_velocity_knudsen(
+                    params_ij, R_g, Vbar_g, M_bar_g, R_d_g, z_c_g, M_bh_g, float(alp)
+                )
+                mape_g = float(np.mean(np.abs((Vobs_g - V_mod_g) / Vobs_g)) * 100.0)
+                mapes_all.append(mape_g)
+                if is_dwarf:
+                    mapes_dwarfs.append(mape_g)
+
+                m_valid = mask & (V_mod_g > 0)
+                if np.any(m_valid):
+                    g_obs = (Vobs_g[m_valid] ** 2) / R_g[m_valid]
+                    g_mod = (V_mod_g[m_valid] ** 2) / R_g[m_valid]
+                    rar_res.extend(np.log10(g_obs) - np.log10(g_mod))
+
+            mape_med_grid[i, j] = np.median(mapes_all)
+            dwarf_mape_grid[i, j] = np.median(mapes_dwarfs) if mapes_dwarfs else np.nan
+            rar_dex_grid[i, j] = np.std(rar_res) if rar_res else np.nan
+
+    return {
+        "alpha_grid": np.array(alpha_grid),
+        "lambda_grid": np.array(lambda_grid),
+        "mape_med": mape_med_grid,
+        "dwarf_mape": dwarf_mape_grid,
+        "rar_dex": rar_dex_grid,
+        "kshear": kshear_grid
+    }
