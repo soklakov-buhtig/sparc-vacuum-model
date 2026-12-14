@@ -133,6 +133,67 @@ c3.metric("Медиана MAPE (75-й квантиль)", f"{cv_dist['med_p75']:
 c4.metric("Среднее MAPE (50-й квантиль)", f"{cv_dist['mean_p50']:.2f}%")
 st.markdown("---")
 
+# --- АСТРОФИЗИЧЕСКИЕ БЕНЧМАРКИ ДЛЯ v3 (chi2_red, AIC, BIC, RAR, BTFR) ---
+st.markdown("#### 🔭 Астрофизические бенчмарки (валидационная выборка SPARC)")
+bench_all = calculate_astrophysical_benchmarks(
+    SPARC_DATABASE, calibration_galaxy, final_params, alpha,
+    get_exact_sparc_data, model_velocity_knudsen, quality_filter=None, k_global=3
+)
+bench_q1 = calculate_astrophysical_benchmarks(
+    SPARC_DATABASE, calibration_galaxy, final_params, alpha,
+    get_exact_sparc_data, model_velocity_knudsen, quality_filter=1, k_global=3
+)
+
+if bench_all:
+    b1, b2, b3, b4, b5 = st.columns(5)
+    b1.metric("Медиана χ²_red (Все)", f"{bench_all['median_chi2_red']:.2f}", f"Q=1: {bench_q1['median_chi2_red']:.2f}" if bench_q1 else None)
+    b2.metric("Глобальный χ²_red", f"{bench_all['global_chi2_red']:.2f}", f"N={bench_all['points_count']} точек")
+    b3.metric("RAR разброс σ (dex)", f"{bench_all['rar_scatter_dex']:.3f}", f"Q=1: {bench_q1['rar_scatter_dex']:.3f}" if bench_q1 else None)
+    b4.metric("BTFR разброс V (dex)", f"{bench_all['btfr_v_scatter_dex']:.3f}")
+    b5.metric("Выигрыш ΔBIC по сложности vs ΛCDM", f"+{bench_all['delta_bic_complexity_vs_cdm']:.0f}", f"k={bench_all['k_model']} против {bench_all['k_cdm']}")
+
+    with st.expander("📈 Показать диаграмму RAR (Radial Acceleration Relation) и гистограмму χ²_red"):
+        col_rar, col_hist = st.columns(2)
+        with col_rar:
+            fig_rar = go.Figure()
+            fig_rar.add_trace(go.Scatter(
+                x=bench_all["log_g_bar"], y=bench_all["log_g_obs"],
+                mode='markers', name='SPARC (наблюдения)',
+                marker=dict(color='rgba(0,0,0,0.25)', size=4)
+            ))
+            fig_rar.add_trace(go.Scatter(
+                x=bench_all["log_g_bar"], y=bench_all["log_g_mod"],
+                mode='markers', name='Модель (Максвелл-Кнудсен)',
+                marker=dict(color='rgba(255,50,50,0.45)', size=4)
+            ))
+            g_line = np.linspace(np.min(bench_all["log_g_bar"]), np.max(bench_all["log_g_bar"]), 100)
+            fig_rar.add_trace(go.Scatter(
+                x=g_line, y=g_line, mode='lines', name='1:1 (Ньютон)',
+                line=dict(color='blue', dash='dash')
+            ))
+            fig_rar.update_layout(
+                title=f"RAR (σ = {bench_all['rar_scatter_dex']:.3f} dex)",
+                xaxis_title="log10(g_bar) [км²/с²/кпк]",
+                yaxis_title="log10(g_obs / g_mod) [км²/с²/кпк]",
+                height=380, margin=dict(l=10, r=10, t=40, b=10)
+            )
+            st.plotly_chart(fig_rar, use_container_width=True)
+
+        with col_hist:
+            fig_hist = go.Figure()
+            fig_hist.add_trace(go.Histogram(
+                x=np.clip(bench_all["chi2_red_array"], 0, 15),
+                nbinsx=30, name='Все галактики', marker_color='#4F8BF9'
+            ))
+            fig_hist.update_layout(
+                title=f"Распределение χ²_red (медиана = {bench_all['median_chi2_red']:.2f})",
+                xaxis_title="χ²_red (обрезано на 15 для наглядности)",
+                yaxis_title="Число галактик",
+                height=380, margin=dict(l=10, r=10, t=40, b=10)
+            )
+            st.plotly_chart(fig_hist, use_container_width=True)
+st.markdown("---")
+
 # --- 5. МАТРИЧНЫЙ ВЫВОД ВСЕХ 6 ГАЛАКТИК ---
 #galaxies_list = list(SPARC_DATABASE.keys())
 all_galaxies = list(SPARC_DATABASE.keys())
