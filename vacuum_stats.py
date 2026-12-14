@@ -232,18 +232,20 @@ def calculate_astrophysical_benchmarks(
     log_g_obs_all = np.array(log_g_obs_all)
     log_g_mod_all = np.array(log_g_mod_all)
     log_g_bar_all = np.array(log_g_bar_all)
+    log_g_mond_all = np.array(log_g_mond_all)
+    log_g_nfw_all = np.array(log_g_nfw_all)
 
-    # Разброс остатков RAR в dex (стандартная метрика McGaugh et al. 2016)
+    # Разброс остатков RAR в dex (наша модель против MOND и NFW)
     rar_residuals = log_g_obs_all - log_g_mod_all
     rar_scatter_dex = float(np.std(rar_residuals))
     rar_bias_dex = float(np.mean(rar_residuals))
+    rar_scatter_mond_dex = float(np.std(log_g_obs_all - log_g_mond_all))
+    rar_scatter_nfw_dex = float(np.std(log_g_obs_all - log_g_nfw_all))
 
     # Глобальные информационные критерии для нашей модели (k = k_global параметров на весь каталог)
     aic_model = total_chi2 + 2 * k_global
     bic_model = total_chi2 + k_global * np.log(total_points)
 
-    # Сравнительные штрафы за сложность моделей при равном качестве фита (при фиксированных M/L):
-    # MOND: k = 1 (параметр a0); NFW / Burkert (ΛCDM): k = 2 * valid_galaxies (2 параметра гало на каждую галактику)
     k_mond = 1
     k_cdm = 2 * valid_galaxies
     delta_bic_penalty_vs_cdm = (k_cdm - k_global) * np.log(total_points)
@@ -258,8 +260,12 @@ def calculate_astrophysical_benchmarks(
         "total_chi2": total_chi2,
         "global_chi2_red": total_chi2 / max(total_points - k_global, 1),
         "median_chi2_red": float(np.median(chi2_red_list)),
+        "median_chi2_sys_red": float(np.median(chi2_sys_red_list)),
+        "median_chi2_mond_red": float(np.median(chi2_mond_red_list)),
+        "median_chi2_nfw_red": float(np.median(chi2_nfw_red_list)),
         "mean_chi2_red": float(np.mean(chi2_red_list)),
         "chi2_red_array": np.array(chi2_red_list),
+        "chi2_sys_red_array": np.array(chi2_sys_red_list),
         "aic": float(aic_model),
         "bic": float(bic_model),
         "k_model": k_global,
@@ -267,9 +273,13 @@ def calculate_astrophysical_benchmarks(
         "delta_aic_complexity_vs_cdm": float(delta_aic_penalty_vs_cdm),
         "delta_bic_complexity_vs_cdm": float(delta_bic_penalty_vs_cdm),
         "rar_scatter_dex": rar_scatter_dex,
+        "rar_scatter_mond_dex": rar_scatter_mond_dex,
+        "rar_scatter_nfw_dex": rar_scatter_nfw_dex,
         "rar_bias_dex": rar_bias_dex,
         "log_g_bar": log_g_bar_all,
         "log_g_obs": log_g_obs_all,
         "log_g_mod": log_g_mod_all,
+        "log_g_mond": log_g_mond_all,
+        "log_g_nfw": log_g_nfw_all,
         "btfr_v_scatter_dex": btfr_v_scatter_dex
     }
