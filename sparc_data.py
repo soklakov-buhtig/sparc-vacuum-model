@@ -11,7 +11,7 @@ def read_galaxy_from_zip(archive_path, galaxy_name):
             lines = [line.decode('utf-8') for line in f.readlines()]
             
 #   r_list, vobs_list, vgas_list, vdisk_list = [], [], [], [] #старый вариант
-    r_list, vobs_list, vgas_list, vdisk_list, vbul_list = [], [], [], [], []
+    r_list, vobs_list, errv_list, vgas_list, vdisk_list, vbul_list = [], [], [], [], [], []
 
     for line in lines:
         parts = line.strip().split()
@@ -21,12 +21,13 @@ def read_galaxy_from_zip(archive_path, galaxy_name):
             
         r_list.append(float(parts[0]))
         vobs_list.append(float(parts[1]))
+        errv_list.append(float(parts[2]))  # Реальная экспериментальная ошибка скорости (errV, км/с)
         vgas_list.append(float(parts[3]))
         vdisk_list.append(float(parts[4]))
         vbul_list.append(float(parts[5]) if len(parts) > 5 else 0.0) # учет балджа - считывание
         
-#   return np.array(r_list), np.array(vobs_list), np.array(vgas_list), np.array(vdisk_list) #старая версия
-    return np.array(r_list), np.array(vobs_list), np.array(vgas_list), np.array(vdisk_list), np.array(vbul_list)
+    return np.array(r_list), np.array(vobs_list), np.array(errv_list), np.array(vgas_list), np.array(vdisk_list), np.array(vbul_list)
+
 
 
 
