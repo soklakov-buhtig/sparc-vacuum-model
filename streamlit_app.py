@@ -132,64 +132,107 @@ c2.metric("Медиана MAPE (50-й, центр)", f"{cv_dist['med_p50']:.2f}%
 c3.metric("Медиана MAPE (75-й квантиль)", f"{cv_dist['med_p75']:.2f}%")
 c4.metric("Среднее MAPE (50-й квантиль)", f"{cv_dist['mean_p50']:.2f}%")
 st.markdown("---")
-
-# --- АСТРОФИЗИЧЕСКИЕ БЕНЧМАРКИ ДЛЯ v3 (chi2_red, AIC, BIC, RAR, BTFR) ---
+# --- АСТРОФИЗИЧЕСКИЕ БЕНЧМАРКИ ДЛЯ v3 (chi2_red, AIC, BIC, RAR, BTFR + MOND & NFW) ---
 st.markdown("#### 🔭 Астрофизические бенчмарки (валидационная выборка SPARC)")
+
+sigma_sys = st.slider(
+    "Систематическая погрешность барионной модели σ_sys (км/с, в квадратуре к errV):",
+    min_value=0.0, max_value=15.0, value=7.0, step=0.5,
+    help="Учитывает некруговые движения газа, бары и вариации M/L при фиксированных D и i (стандарт Li et al. 2020: 5–10 км/с)."
+)
+
 bench_all = calculate_astrophysical_benchmarks(
     SPARC_DATABASE, calibration_galaxy, final_params, alpha,
-    get_exact_sparc_data, model_velocity_knudsen, quality_filter=None, k_global=3
+    get_exact_sparc_data, model_velocity_knudsen, quality_filter=None, k_global=3, sigma_sys=sigma_sys
 )
 bench_q1 = calculate_astrophysical_benchmarks(
     SPARC_DATABASE, calibration_galaxy, final_params, alpha,
-    get_exact_sparc_data, model_velocity_knudsen, quality_filter=1, k_global=3
+    get_exact_sparc_data, model_velocity_knudsen, quality_filter=1, k_global=3, sigma_sys=sigma_sys
 )
 
 if bench_all:
     b1, b2, b3, b4, b5 = st.columns(5)
-    b1.metric("Медиана χ²_red (Все)", f"{bench_all['median_chi2_red']:.2f}", f"Q=1: {bench_q1['median_chi2_red']:.2f}" if bench_q1 else None)
-    b2.metric("Глобальный χ²_red", f"{bench_all['global_chi2_red']:.2f}", f"N={bench_all['points_count']} точек")
-    b3.metric("RAR разброс σ (dex)", f"{bench_all['rar_scatter_dex']:.3f}", f"Q=1: {bench_q1['rar_scatter_dex']:.3f}" if bench_q1 else None)
+    b1.metric(
+        f"Медиана χ²_red (σ_sys={sigma_sys:.1f})",
+        f"{bench_all['median_chi2_sys_red']:.2f}",
+        f"MOND: {bench_all['median_chi2_mond_red']:.2f} | NFW: {bench_all['median_chi2_nfw_red']:.2f}"
+    )
+    b2.metric(
+        "Медиана χ²_red (чистый errV)",
+        f"{bench_all['median_chi2_red']:.2f}",
+        f"Q=1: {bench_q1['median_chi2_red']:.2f}" if bench_q1 else None
+    )
+    b3.metric(
+        "RAR разброс σ (dex)",
+        f"{bench_all['rar_scatter_dex']:.3f}",
+        f"MOND: {bench_all['rar_scatter_mond_dex']:.3f} | NFW: {bench_all['rar_scatter_nfw_dex']:.3f}"
+    )
     b4.metric("BTFR разброс V (dex)", f"{bench_all['btfr_v_scatter_dex']:.3f}")
     b5.metric("Выигрыш ΔBIC по сложности vs ΛCDM", f"+{bench_all['delta_bic_complexity_vs_cdm']:.0f}", f"k={bench_all['k_model']} против {bench_all['k_cdm']}")
 
-    with st.expander("📈 Показать диаграмму RAR (Radial Acceleration Relation) и гистограмму χ²_red"):
+    with st.expander("📈 Показать диаграмму RAR (с кривыми MOND и NFW) и гистограмму χ²_red", expanded=True):
         col_rar, col_hist = st.columns(2)
         with col_rar:
             fig_rar = go.Figure()
+            # Наблюдения SPARC
             fig_rar.add_trace(go.Scatter(
                 x=bench_all["log_g_bar"], y=bench_all["log_g_obs"],
                 mode='markers', name='SPARC (наблюдения)',
-                marker=dict(color='rgba(0,0,0,0.25)', size=4)
+                marker=dict(color='rgba(0,0,0,0.22)', size=4)
             ))
+            # NFW (ΛCDM без подгонки)
+            fig_rar.add_trace(go.Scatter(
+                x=bench_all["log_g_bar"], y=bench_all["log_g_nfw"],
+                mode='markers', name=f"NFW (σ={bench_all['rar_scatter_nfw_dex']:.3f} dex)",
+                marker=dict(color='rgba(160,80,220,0.35)', size=4)
+            ))
+            # Классический MOND
+            sort_idx = np.argsort(bench_all["log_g_bar"])
+            fig_rar.add_trace(go.Scatter(
+                x=bench_all["log_g_bar"][sort_idx], y=bench_all["log_g_mond"][sort_idx],
+                mode='lines', name=f"MOND RAR (σ={bench_all['rar_scatter_mond_dex']:.3f} dex)",
+                line=dict(color='green', width=2.2)
+            ))
+            # Наша модель (Максвелл-Кнудсен)
             fig_rar.add_trace(go.Scatter(
                 x=bench_all["log_g_bar"], y=bench_all["log_g_mod"],
-                mode='markers', name='Модель (Максвелл-Кнудсен)',
-                marker=dict(color='rgba(255,50,50,0.45)', size=4)
+                mode='markers', name=f"Вакуум (σ={bench_all['rar_scatter_dex']:.3f} dex)",
+                marker=dict(color='rgba(255,40,40,0.45)', size=4)
             ))
+            # Линия Ньютона 1:1
             g_line = np.linspace(np.min(bench_all["log_g_bar"]), np.max(bench_all["log_g_bar"]), 100)
             fig_rar.add_trace(go.Scatter(
                 x=g_line, y=g_line, mode='lines', name='1:1 (Ньютон)',
-                line=dict(color='blue', dash='dash')
+                line=dict(color='blue', dash='dash', width=1.5)
             ))
             fig_rar.update_layout(
-                title=f"RAR (σ = {bench_all['rar_scatter_dex']:.3f} dex)",
+                title="RAR: Вакуум против MOND и NFW",
                 xaxis_title="log10(g_bar) [км²/с²/кпк]",
                 yaxis_title="log10(g_obs / g_mod) [км²/с²/кпк]",
-                height=380, margin=dict(l=10, r=10, t=40, b=10)
+                height=400, margin=dict(l=10, r=10, t=40, b=10),
+                legend=dict(yanchor="top", y=0.99, xanchor="left", x=0.01, bgcolor="rgba(255,255,255,0.7)")
             )
             st.plotly_chart(fig_rar, use_container_width=True)
 
         with col_hist:
             fig_hist = go.Figure()
             fig_hist.add_trace(go.Histogram(
+                x=np.clip(bench_all["chi2_sys_red_array"], 0, 15),
+                nbinsx=30, name=f'С учётом σ_sys={sigma_sys:.1f} км/с',
+                marker_color='#2E8B57', opacity=0.75
+            ))
+            fig_hist.add_trace(go.Histogram(
                 x=np.clip(bench_all["chi2_red_array"], 0, 15),
-                nbinsx=30, name='Все галактики', marker_color='#4F8BF9'
+                nbinsx=30, name='Только формальный errV',
+                marker_color='#4F8BF9', opacity=0.55
             ))
             fig_hist.update_layout(
-                title=f"Распределение χ²_red (медиана = {bench_all['median_chi2_red']:.2f})",
-                xaxis_title="χ²_red (обрезано на 15 для наглядности)",
+                barmode='overlay',
+                title=f"Распределение χ²_red (медиана = {bench_all['median_chi2_sys_red']:.2f} против {bench_all['median_chi2_red']:.2f})",
+                xaxis_title="χ²_red (обрезано на 15)",
                 yaxis_title="Число галактик",
-                height=380, margin=dict(l=10, r=10, t=40, b=10)
+                height=400, margin=dict(l=10, r=10, t=40, b=10),
+                legend=dict(yanchor="top", y=0.99, xanchor="right", x=0.99, bgcolor="rgba(255,255,255,0.7)")
             )
             st.plotly_chart(fig_hist, use_container_width=True)
 st.markdown("---")
