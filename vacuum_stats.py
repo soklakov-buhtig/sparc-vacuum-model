@@ -95,3 +95,131 @@ def evaluate_all_calibrators_distribution(sparc_database, final_params, alpha, g
         "med_p25": np.percentile(medians, 25), "med_p50": np.percentile(medians, 50), "med_p75": np.percentile(medians, 75),
         "mean_p50": np.percentile(means, 50)
     }
+def calculate_astrophysical_benchmarks(
+    sparc_database,
+    calibration_galaxy,
+    final_params,
+    alpha,
+    get_exact_sparc_data,
+    model_velocity_knudsen,
+    quality_filter=None,
+    k_global=3
+):
+    """
+    Вычисляет общепринятые астрофизические метрики по валидационной выборке SPARC:
+    - приведенный хи-квадрат (chi2_red) по каждой галактике и по ансамблю;
+    - информационные критерии AIC и BIC (сравнение с MOND и NFW/ΛCDM при фиксированных M/L);
+    - разброс остатков на радиальном соотношении ускорений RAR (sigma_RAR в dex);
+    - остатки барионного соотношения Талли-Фишера BTFR (в dex).
+    """
+    chi2_list = []
+    chi2_red_list = []
+    total_chi2 = 0.0
+    total_points = 0
+    valid_galaxies = 0
+
+    log_g_obs_all = []
+    log_g_mod_all = []
+    log_g_bar_all = []
+
+    btfr_mbar = []
+    btfr_vmod = []
+    btfr_vobs = []
+
+    for g_name, g_data in sparc_database.items():
+        if g_name == calibration_galaxy:
+            continue
+        if quality_filter is not None and g_data.get("Q") != quality_filter:
+            continue
+
+        R_g, Vobs_g, Vbar_g, M_bar_g, R_d_g, z_c_g, M_bh_g = get_exact_sparc_data(g_name)
+        V_mod_g = model_velocity_knudsen(final_params, R_g, Vbar_g, M_bar_g, R_d_g, z_c_g, M_bh_g, alpha)
+
+        # Извлекаем экспериментальную ошибку скорости e_Vobs из базы (если отсутствует — консервативная оценка 5% + 2 км/с)
+        err_v = g_data.get("e_Vobs", None)
+        if err_v is None:
+            err_v = g_data.get("errV", 0.05 * Vobs_g + 2.0)
+        err_v = np.maximum(np.asarray(err_v, dtype=float), 1.0)
+
+        # 1. Хи-квадрат (при 0 индивидуальных тёмных параметров на галактику dof = N_points)
+        n_pts = len(R_g)
+        if n_pts == 0:
+            continue
+
+        chi2_g = float(np.sum(((Vobs_g - V_mod_g) / err_v) ** 2))
+        chi2_red_g = chi2_g / n_pts
+
+        chi2_list.append(chi2_g)
+        chi2_red_list.append(chi2_red_g)
+        total_chi2 += chi2_g
+        total_points += n_pts
+        valid_galaxies += 1
+
+        # 2. Радиальное соотношение ускорений RAR: g = V^2 / R (для точек с R > 0 и V > 0)
+        mask = (R_g > 0) & (Vobs_g > 0) & (V_mod_g > 0) & (Vbar_g > 0)
+        if np.any(mask):
+            g_obs = (Vobs_g[mask] ** 2) / R_g[mask]
+            g_mod = (V_mod_g[mask] ** 2) / R_g[mask]
+            g_bar = (Vbar_g[mask] ** 2) / R_g[mask]
+
+            log_g_obs_all.extend(np.log10(g_obs))
+            log_g_mod_all.extend(np.log10(g_mod))
+            log_g_bar_all.extend(np.log10(g_bar))
+
+        # 3. Барионное соотношение Талли-Фишера BTFR (оценка по внешней плоской части — последние 3 точки)
+        if n_pts >= 3:
+            v_flat_obs = np.mean(Vobs_g[-3:])
+            v_flat_mod = np.mean(V_mod_g[-3:])
+            m_tot_bar = M_bar_g[-1]
+            if v_flat_obs > 0 and v_flat_mod > 0 and m_tot_bar > 0:
+                btfr_mbar.append(np.log10(m_tot_bar))
+                btfr_vobs.append(np.log10(v_flat_obs))
+                btfr_vmod.append(np.log10(v_flat_mod))
+
+    if valid_galaxies == 0 or total_points == 0:
+        return None
+
+    log_g_obs_all = np.array(log_g_obs_all)
+    log_g_mod_all = np.array(log_g_mod_all)
+    log_g_bar_all = np.array(log_g_bar_all)
+
+    # Разброс остатков RAR в dex (стандартная метрика McGaugh et al. 2016)
+    rar_residuals = log_g_obs_all - log_g_mod_all
+    rar_scatter_dex = float(np.std(rar_residuals))
+    rar_bias_dex = float(np.mean(rar_residuals))
+
+    # Глобальные информационные критерии для нашей модели (k = k_global параметров на весь каталог)
+    aic_model = total_chi2 + 2 * k_global
+    bic_model = total_chi2 + k_global * np.log(total_points)
+
+    # Сравнительные штрафы за сложность моделей при равном качестве фита (при фиксированных M/L):
+    # MOND: k = 1 (параметр a0); NFW / Burkert (ΛCDM): k = 2 * valid_galaxies (2 параметра гало на каждую галактику)
+    k_mond = 1
+    k_cdm = 2 * valid_galaxies
+    delta_bic_penalty_vs_cdm = (k_cdm - k_global) * np.log(total_points)
+    delta_aic_penalty_vs_cdm = 2 * (k_cdm - k_global)
+
+    # BTFR разброс по скорости (log10 V_obs - log10 V_mod) в dex
+    btfr_v_scatter_dex = float(np.std(np.array(btfr_vobs) - np.array(btfr_vmod))) if btfr_vobs else 0.0
+
+    return {
+        "galaxies_count": valid_galaxies,
+        "points_count": total_points,
+        "total_chi2": total_chi2,
+        "global_chi2_red": total_chi2 / max(total_points - k_global, 1),
+        "median_chi2_red": float(np.median(chi2_red_list)),
+        "mean_chi2_red": float(np.mean(chi2_red_list)),
+        "chi2_red_array": np.array(chi2_red_list),
+        "aic": float(aic_model),
+        "bic": float(bic_model),
+        "k_model": k_global,
+        "k_cdm": k_cdm,
+        "delta_aic_complexity_vs_cdm": float(delta_aic_penalty_vs_cdm),
+        "delta_bic_complexity_vs_cdm": float(delta_bic_penalty_vs_cdm),
+        "rar_scatter_dex": rar_scatter_dex,
+        "rar_bias_dex": rar_bias_dex,
+        "log_g_bar": log_g_bar_all,
+        "log_g_obs": log_g_obs_all,
+        "log_g_mod": log_g_mod_all,
+        "btfr_v_scatter_dex": btfr_v_scatter_dex
+    }
