@@ -12,8 +12,10 @@ from vacuum_stats import (
     calculate_global_mape_stats,
     find_best_calibration_galaxy,
     evaluate_all_calibrators_distribution,
-    calculate_astrophysical_benchmarks
+    calculate_astrophysical_benchmarks,
+    scan_alpha_lambda_grid
 )
+
 
 from vacuum_groups import calculate_and_display_group_stats
 
@@ -235,6 +237,83 @@ if bench_all:
                 legend=dict(yanchor="top", y=0.99, xanchor="right", x=0.99, bgcolor="rgba(255,255,255,0.7)")
             )
             st.plotly_chart(fig_hist, use_container_width=True)
+st.markdown("---")
+
+# --- 4.5. 2D-АНАЛИЗ ЧУВСТВИТЕЛЬНОСТИ (alpha, lambda_0) ДЛЯ ПРЕПРИНТА 3 ---
+with st.expander("🧪 2D-скан чувствительности (alpha, lambda_0) — плато устойчивости и оптимизация карликов", expanded=False):
+    st.caption("Перебирает сетку (alpha, lambda_0) с автоматической перекалибровкой k_shear по выбранной опорной галактике.")
+    sc1, sc2, sc3 = st.columns([2, 2, 1])
+    grid_res = sc1.select_slider("Разрешение сетки:", options=["Быстро (7×7)", "Стандарт (11×11)", "Детально (15×15)"], value="Стандарт (11×11)")
+    metric_choice = sc2.selectbox("Метрика для левой тепловой карты:", ["Медиана MAPE (все 174, %)", "RAR разброс σ (dex)", "Калиброванный k_shear"])
+    run_scan = sc3.button("🚀 Запустить 2D-скан", use_container_width=True)
+
+    @st.cache_data
+    def get_cached_2d_scan(_db, cal_g, n_pts):
+        a_grid = np.linspace(0.08, 0.36, n_pts)
+        l_grid = np.geomspace(1e-5, 2e-4, n_pts)
+        return scan_alpha_lambda_grid(
+            _db, cal_g, a_grid, l_grid,
+            get_exact_sparc_data, model_velocity_knudsen, calibrate_vacuum_parameters
+        )
+
+    if run_scan or "scan_2d_done" in st.session_state:
+        st.session_state["scan_2d_done"] = True
+        n_map = {"Быстро (7×7)": 7, "Стандарт (11×11)": 11, "Детально (15×15)": 15}
+        scan_res = get_cached_2d_scan(SPARC_DATABASE, calibration_galaxy, n_map[grid_res])
+
+        l_labels = [f"{v:.1e}" for v in scan_res["lambda_grid"]]
+        a_labels = [f"{v:.2f}" for v in scan_res["alpha_grid"]]
+
+        if metric_choice == "Медиана MAPE (все 174, %)":
+            z_left = scan_res["mape_med"]
+            title_left = "Глобальный медианный MAPE (%)"
+            cscale_left = "Viridis_r"
+        elif metric_choice == "RAR разброс σ (dex)":
+            z_left = scan_res["rar_dex"]
+            title_left = "RAR разброс σ (dex)"
+            cscale_left = "Cividis_r"
+        else:
+            z_left = scan_res["kshear"]
+            title_left = "Откалиброванный k_shear"
+            cscale_left = "Plasma"
+
+        hm1, hm2 = st.columns(2)
+        with hm1:
+            fig_hm1 = go.Figure(data=go.Heatmap(
+                z=z_left, x=l_labels, y=a_labels, colorscale=cscale_left,
+                text=np.round(z_left, 3 if "RAR" in title_left or "k_shear" in title_left else 1),
+                texttemplate="%{text}", textfont={"size": 10}
+            ))
+            fig_hm1.update_layout(
+                title=title_left, xaxis_title="lambda_0", yaxis_title="alpha",
+                height=420, margin=dict(l=10, r=10, t=40, b=10)
+            )
+            st.plotly_chart(fig_hm1, use_container_width=True)
+
+        with hm2:
+            fig_hm2 = go.Figure(data=go.Heatmap(
+                z=scan_res["dwarf_mape"], x=l_labels, y=a_labels, colorscale="Magma_r",
+                text=np.round(scan_res["dwarf_mape"], 1),
+                texttemplate="%{text}", textfont={"size": 10}
+            ))
+            fig_hm2.update_layout(
+                title="Медиана MAPE карликов (Vmax < 80 км/с, %)",
+                xaxis_title="lambda_0", yaxis_title="alpha",
+                height=420, margin=dict(l=10, r=10, t=40, b=10)
+            )
+            st.plotly_chart(fig_hm2, use_container_width=True)
+
+        # Вывод лучшей точки для карликов и для ансамбля
+        idx_min_all = np.unravel_index(np.argmin(scan_res["mape_med"]), scan_res["mape_med"].shape)
+        idx_min_dw = np.unravel_index(np.nanargmin(scan_res["dwarf_mape"]), scan_res["dwarf_mape"].shape)
+        st.info(
+            f"**Минимум по всем 174 галактикам:** MAPE = {scan_res['mape_med'][idx_min_all]:.2f}% "
+            f"(RAR = {scan_res['rar_dex'][idx_min_all]:.3f} dex) при α = {scan_res['alpha_grid'][idx_min_all[0]]:.2f}, "
+            f"λ₀ = {scan_res['lambda_grid'][idx_min_all[1]]:.2e} (k_shear = {scan_res['kshear'][idx_min_all]:.4f}).\n\n"
+            f"**Минимум по карликам (CDW+LDW):** MAPE = {scan_res['dwarf_mape'][idx_min_dw]:.2f}% "
+            f"при α = {scan_res['alpha_grid'][idx_min_dw[0]]:.2f}, λ₀ = {scan_res['lambda_grid'][idx_min_dw[1]]:.2e} "
+            f"(глобальный MAPE в этой точке = {scan_res['mape_med'][idx_min_dw]:.2f}%)."
+        )
 st.markdown("---")
 
 # --- 5. МАТРИЧНЫЙ ВЫВОД ВСЕХ 6 ГАЛАКТИК ---
