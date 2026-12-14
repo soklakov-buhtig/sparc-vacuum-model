@@ -157,30 +157,64 @@ def calculate_astrophysical_benchmarks(
             err_v = g_data.get("errV", 0.05 * Vobs_g + 2.0)
         err_v = np.maximum(np.asarray(err_v, dtype=float), 1.0)
 
-        # 1. Хи-квадрат (при 0 индивидуальных тёмных параметров на галактику dof = N_points)
+        # 1. Хи-квадрат (чистый и с учётом систематики диска sigma_sys в квадратуре)
         n_pts = len(R_g)
         if n_pts == 0:
             continue
 
+        err_tot = np.sqrt(err_v ** 2 + sigma_sys ** 2)
+
         chi2_g = float(np.sum(((Vobs_g - V_mod_g) / err_v) ** 2))
-        chi2_red_g = chi2_g / n_pts
+        chi2_sys_g = float(np.sum(((Vobs_g - V_mod_g) / err_tot) ** 2))
+
+        # Эталон 1: Классический MOND (формула интерполяции McGaugh et al. 2016 RAR)
+        g_bar_full = np.where(R_g > 0, (Vbar_g ** 2) / R_g, 0.0)
+        denom_mond = 1.0 - np.exp(-np.sqrt(np.maximum(g_bar_full / a0_mond, 1e-12)))
+        g_mond_full = np.where(R_g > 0, g_bar_full / np.maximum(denom_mond, 1e-12), 0.0)
+        V_mond_g = np.sqrt(np.maximum(g_mond_full * R_g, 0.0))
+        chi2_mond_g = float(np.sum(((Vobs_g - V_mond_g) / err_tot) ** 2))
+
+        # Эталон 2: Гало NFW без индивидуальной подгонки (соотношение M_halo - c200 Dutton & Maccio 2014)
+        m_bar_tot = max(float(M_bar_g[-1]) * 1e9, 1e6)
+        m_200 = m_bar_tot * 30.0  # Стандартная барионная фракция f_b ~ 1/30
+        c_200 = 10.0 ** (0.905 - 0.101 * np.log10(m_200 / 1e12))
+        r_200 = (m_200 / 1.15e11) ** (1.0 / 3.0) * 100.0  # кпк для H0 = 70
+        r_s = max(r_200 / c_200, 0.1)
+        x_nfw = np.maximum(R_g / r_s, 1e-5)
+        f_c = np.log(1.0 + c_200) - c_200 / (1.0 + c_200)
+        m_nfw_r = m_200 * (np.log(1.0 + x_nfw) - x_nfw / (1.0 + x_nfw)) / max(f_c, 1e-6)
+        v_nfw_sq = np.where(R_g > 0, G_const * m_nfw_r / R_g, 0.0)
+        V_nfw_g = np.sqrt(np.maximum(Vbar_g ** 2 + v_nfw_sq, 0.0))
+        chi2_nfw_g = float(np.sum(((Vobs_g - V_nfw_g) / err_tot) ** 2))
 
         chi2_list.append(chi2_g)
-        chi2_red_list.append(chi2_red_g)
+        chi2_red_list.append(chi2_g / n_pts)
+        chi2_sys_red_list.append(chi2_sys_g / n_pts)
+        chi2_mond_red_list.append(chi2_mond_g / n_pts)
+        chi2_nfw_red_list.append(chi2_nfw_g / n_pts)
+
         total_chi2 += chi2_g
+        total_chi2_sys += chi2_sys_g
+        total_chi2_mond += chi2_mond_g
+        total_chi2_nfw += chi2_nfw_g
         total_points += n_pts
         valid_galaxies += 1
 
-        # 2. Радиальное соотношение ускорений RAR: g = V^2 / R (для точек с R > 0 и V > 0)
+        # 2. Радиальное соотношение ускорений RAR: g = V^2 / R
         mask = (R_g > 0) & (Vobs_g > 0) & (V_mod_g > 0) & (Vbar_g > 0)
         if np.any(mask):
             g_obs = (Vobs_g[mask] ** 2) / R_g[mask]
             g_mod = (V_mod_g[mask] ** 2) / R_g[mask]
             g_bar = (Vbar_g[mask] ** 2) / R_g[mask]
+            g_mond = (V_mond_g[mask] ** 2) / R_g[mask]
+            g_nfw = (V_nfw_g[mask] ** 2) / R_g[mask]
 
             log_g_obs_all.extend(np.log10(g_obs))
             log_g_mod_all.extend(np.log10(g_mod))
             log_g_bar_all.extend(np.log10(g_bar))
+            log_g_mond_all.extend(np.log10(g_mond))
+            log_g_nfw_all.extend(np.log10(g_nfw))
+
 
         # 3. Барионное соотношение Талли-Фишера BTFR (оценка по внешней плоской части — последние 3 точки)
         if n_pts >= 3:
