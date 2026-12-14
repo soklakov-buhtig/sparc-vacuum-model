@@ -103,8 +103,10 @@ def calculate_astrophysical_benchmarks(
     get_exact_sparc_data,
     model_velocity_knudsen,
     quality_filter=None,
-    k_global=3
+    k_global=3,
+    sigma_sys=7.0
 ):
+
     """
     Вычисляет общепринятые астрофизические метрики по валидационной выборке SPARC:
     - приведенный хи-квадрат (chi2_red) по каждой галактике и по ансамблю;
@@ -114,13 +116,27 @@ def calculate_astrophysical_benchmarks(
     """
     chi2_list = []
     chi2_red_list = []
+    chi2_sys_red_list = []
+    chi2_mond_red_list = []
+    chi2_nfw_red_list = []
+
     total_chi2 = 0.0
+    total_chi2_sys = 0.0
+    total_chi2_mond = 0.0
+    total_chi2_nfw = 0.0
     total_points = 0
     valid_galaxies = 0
 
     log_g_obs_all = []
     log_g_mod_all = []
     log_g_bar_all = []
+    log_g_mond_all = []
+    log_g_nfw_all = []
+
+    # Стандартное ускорение Милгрома a0 = 1.2e-10 м/с^2 в единицах [км^2 / (с^2 * кпк)]
+    a0_mond = 3703.0
+    G_const = 4.30091e-6  # кпк * (км/с)^2 / M_sun
+
 
     btfr_mbar = []
     btfr_vmod = []
